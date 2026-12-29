@@ -1,0 +1,157 @@
+# The port to .NET 10
+
+Status: 2026-10-07 (stage 4 done; this release)
+
+## Goal
+
+Run the node on .NET 10 instead of Mono 6.12 (unmaintained, Debian 10 base without security updates), without changing consensus behaviour. Every step must keep the node fully compatible with the existing mainnet.
+
+**Why .NET 10.** The plan first targeted .NET 8, but .NET 8 support ends on 10 November 2026. .NET 10 is the current long-term support release (November 2025, supported until November 2028). The porting work is the same, so the node goes straight to .NET 10. The next LTS (.NET 12, late 2027) should be a routine retarget.
+
+**Why not a rewrite in another language.** Consensus rules, serialization and the contract system (F\* extracted to F#) are tied to .NET. A rewrite would risk a chain split for no gain at the current network size.
+
+## Stages
+
+| # | Stage | Risk | Status |
+| --- | --- | --- | --- |
+| 1 | Convert all 23 projects to SDK-style, still `net47` on Mono | Low | Done – builds with the .NET SDK, all tests pass |
+| 2 | Replace or upgrade dependencies that only ship .NET Framework builds | Low–medium | 4 of 9 done. The rest are compiled into contracts or drag in FSharp.Core – gated on stage 3 |
+| 3 | Mainnet replay test: old and new node sync from genesis and must reach the same tip and CGP state | None (test only) | Done 2026-10-06: PASS from genesis to block 1,052,885; reference stored (see Reference file below) |
+| 4 | Retarget libraries and node to `net10.0`; F\* keeps running as an external tool on Mono | Medium | Done: replay matches the reference (1,053 hashes, CGP state); merged |
+| 5 | Contract pipeline on .NET 10 without Mono: F# compiler service, in-memory contract loading | High | Planned |
+| 6 | Load test on a private network: real throughput limit of Mono vs .NET 10 nodes | None (test only) | Planned |
+
+## Dependency map
+
+Collected from the restored `packages/` folder (paket, `framework: 47`).
+
+### Ready – already ship `netstandard2.0` or newer
+
+Argu 5.1, AsyncIO, NetMQ 4, FsPickler 5.2, FSharp.Data 3, FSharp.Control.Reactive, FSharp.Control.AsyncSeq, System.Reactive 4.1, NBitcoin 4.1, Newtonsoft.Json 12, LightningDB 0.10 (`netstandard1.3`), Hopac 0.3 (`netstandard1.6`), FParsec, FSharp.Compatibility.OCaml, BouncyCastle (to verify), NUnit 3.11, FsUnit, FsCheck.
+
+### Upgrade or replace – only .NET Framework builds in the pinned version
+
+| Package | Pinned | Used in (main / tests) | Action |
+| --- | --- | --- | --- |
+| FSharp.Core | 4.3.4 | everywhere | Keep 4.3.4 in stage 4 (it ships `netstandard2.0`; contracts are compiled against it); upgrade later |
+| FSharp.Configuration | 1.5.0 | – | Done: replaced by a small YAML loader in `Node/Program.fs` |
+| Base58Check | 0.2.0 | 0 / 0 | Done: removed (unused) |
+| Logary | 4.2.1 (`net452`) | 33 / 0 files | Done: replaced by `Infrastructure.LogEvent` + `Infrastructure.Log` (same API and output format) |
+| NodaTime | 1.3.2 | via Logary | Done: removed with Logary |
+| FsNetMQ | 0.2.8 (`net452`) | 19 / 12 files | Upgrade to a `netstandard2.0` release, or vendor the source |
+| FSharpx.Extras / Async / Collections | 2.2 / 1.13 / 1.17 | 8 / 0 files | Upgrade to current `netstandard2.0` releases |
+| FsBech32 | 0.1.5 (`net47`) | 18 / 7 files | Zen Protocol library with public source – rebuild for `netstandard2.0` |
+| SpecFlow / SpecFlow.NUnit | 2.3.2 | 0 / 1 project | Tests only: move to Reqnroll (SpecFlow successor) |
+
+### Zen-specific – the hard part (stage 5)
+
+| Package | Content | Notes |
+| --- | --- | --- |
+| Zen.FSharp.Compiler.Service 17.0.2 | Patched F# compiler (`net45`) used to compile contracts at runtime | An FSharp.Compiler.Service fork exists in the zenprotocol organisation (to verify it matches 17.0.2); needs a port or a replacement with the current FSharp.Compiler.Service, producing byte-identical contract behaviour |
+| ZFStar 0.0.26 | `fstar.exe` + libraries, run as an external process | Can keep running on Mono in stage 4 |
+| Zulib 0.3.43 | Contract standard library (`Zulib.dll` + F\* sources) | Source in the zenprotocol organisation; rebuild |
+| ZFS-Tools 0.0.24 | Contract tooling | Source in the zenprotocol organisation; rebuild |
+| CGPContract 0.0.3 | Compiled CGP contract assembly | Must stay byte-compatible; verify with the replay test |
+| zen_z3_*, zen_secp256k1_* | Native Z3 and secp256k1 binaries | Native, framework-independent; keep |
+
+## Why the remaining stage-2 packages wait for stage 3
+
+Contracts are compiled at runtime against `FSharp.Core`, `FSharpx.Collections`, `FsBech32`, `BouncyCastle.Crypto`, `FSharp.Compatibility.OCaml` and `Zulib` (see `Infrastructure/ZFStar.fs`), and the CGP tally uses `FSharpx.Extras`. Changing any of them can change contract results or vote counting, so they are only touched once the replay test can prove identical behaviour. `FsNetMQ` 0.3.6 supports `netstandard2.0` but requires a newer `FSharp.Core`, so it goes with that upgrade. `net452` assemblies may also load unchanged on .NET 10; stage 4 will tell.
+
+## Stage 4: how the node runs on .NET 10
+
+**Projects.** All projects target `net10.0` (`src/Directory.Build.props`). Packages come from NuGet as `PackageReference`; `src/Directory.Packages.props` pins every package, including indirect ones, to the exact version in `paket.lock` of release 1.0.13, so the libraries are the same as before. `nuget.config` adds the zenprotocol MyGet feed for `Zulib`, `CGPContract`, `FsBech32` and the native `zen_*` packages. FSharp.Core stays at 4.3.4 (it ships a `netstandard` build).
+
+**Contract toolchain.** Contracts are written in F\*, extracted to F# and compiled to a DLL when activated. That code (`ZFStar.fs` of 1.0.13: elaboration, `fstar.exe`, compilation with the patched `Zen.FSharp.Compiler.Service`, hints) moved unchanged into `src/ContractTool`, a `net47` command line program (`zen-contract-tool.exe`) that runs on Mono with the same .NET Framework libraries as the old node. The .NET 10 node calls it as a separate process; `Infrastructure/ZFStar.fs` keeps the same functions (`compile`, `recordHints`, `totalQueries`, `calculateMetrics`, `load`), so nothing else changed. Compiled contract DLLs are loaded into the node as before. This keeps the same compiler and libraries for contracts (the DLL files differ only in build metadata, such as the module id). Stage 5 replaces this with an in-process compiler on .NET 10.
+
+Output layout: the node folder holds `zen-node.dll`, `zen-cli.dll`, `libsecp256k1.so`, `z3-linux` and `contract-tool/` (the tool, F\*, Zulib sources, `z3-linux`, and the .NET Framework 4.7 reference assemblies used when Mono's own are not installed). Mono (6.8 or newer) is needed only for `contract-tool/`.
+
+**Source changes needed by .NET 10** (none touch consensus logic):
+- type annotations where .NET 10 added `ReadOnlySpan` overloads (`File.WriteAllText`, `Int32/UInt32.TryParse`, `String.Split`)
+- removed two unused `open` lines (`FStar` in `Http.fs`, Windows event log in `Weight.fs`); `Hopac` became a direct reference of Consensus (it was indirect under paket)
+- `Platform.monoVersion` asks `mono --version` when the node is not running on Mono; the node checks for Mono 6.8+ and the contract tool at startup
+- loading a contract that is already loaded returns the loaded assembly (.NET refuses two assemblies with the same name; the name is the contract hash, so it is the same code)
+
+**Not yet ported:** the SpecFlow feature tests (`Consensus.Features.Tests`, to Reqnroll).
+
+**Build and run:**
+
+```
+dotnet build src/ContractTool/ContractTool.fsproj -c Release
+dotnet build src/Node/Node.fsproj -c Release
+cd src/Node/bin/Release && dotnet zen-node.dll
+```
+
+or the image: `docker build -f Docker/Dockerfile.net10 -t zen-node:net10 .` (`.NET 10 runtime + Mono`).
+
+**Gate before merging:** a full mainnet replay of the .NET 10 image from genesis must match the reference , and the CGP, supply and winner state must match the release node at the same tip.
+
+## Results of the .NET 10 merge (stage 4)
+
+Production mainnet nodes still run the Mono 1.0.13 release until they switch to this release.
+
+**Correctness**
+
+| Check | Result |
+|---|---|
+| Full mainnet replay from genesis, `check-against-reference.sh` (1,053 block hashes and the CGP state) | Passed |
+| Unit tests | Pass |
+| Image syncs mainnet blocks | Pass |
+| State comparison against a community node during the replay | Not visible in the logs, so not counted as verified (the side-by-side run below replaces it) |
+| Side by side on mainnet with the official 1.0.13 node (2026-10-25 17:55 to 2026-10-27 08:40 UTC, about 39 hours): both started from the pinned snapshot (block 1,052,929) on one server; every new block read from both and compared byte for byte, and at each height the CGP state (`/blockchain/cgp`, `totalzp`, `winner`, `cgp/history`) and the confirmed balances of the newest block's addresses (`scripts/shadow-compare.sh` style, `/opt/shadow/compare.py`) | **Passed.** About 575 blocks, up to 1,060,443, identical, including the interval-106 CGP payout block 1,060,100; the CGP state identical at every height; both nodes on the same tip. The first rounds asked for balances without a block number, which include each node's own mempool: 21 of them differed while confirmed balances were equal (checked by hand at 1,060,146), so the script was fixed to ask for balances at the compared height; after the fix 105 rounds, 0 different, 0 errors |
+
+**Measured benefits** (same hosted runner, same image build method, 10 minutes of sync from genesis, one run each)
+
+| | Mono (1.0.13) | .NET 10 | Difference |
+|---|---|---|---|
+| Blocks synced in 10 minutes | 21,271 | 31,426 | about 48% more |
+| Peak memory of the node container | 542.2 MiB | 299.8 MiB | about 45% less |
+| Runtime image size | 929 MB | 657 MB | about 29% less |
+| Full chain replay on hosted runners | 6 h 08 min | about 105 min | about 3.5 times faster |
+| Build and tests | about 8.6 min | about 7 min | small |
+
+**Other benefits:** supported runtime (.NET 10 LTS until November 2028; Mono 6.12 is unmaintained), a current Debian base with security updates, and PackageReference with central version pinning.
+
+**Limits of these numbers:** one run per runtime on shared hosted runners, so results vary between runs. CPU use and block-validation latency were not measured. The early blocks are small, so the speed-up on recent, larger blocks may differ. The F\* contract tool still runs on Mono (stage 5).
+
+## Reference file
+
+**What it is.** A small record of the real mainnet as the official 1.0.13 node sees it: block hashes every 1000 blocks up to a fixed height, plus the CGP and supply state at that height. It is the yardstick for every later change to the node.
+
+**Why it matters.** Each block header contains the hash of its parent, so a matching hash at block N proves the whole chain up to N is identical. A node built from changed code (new dependencies, .NET 10, refactoring) that reproduces these hashes validated every historical block exactly like the original. Without the reference, each test would need the old node again: a second full sync, 10+ hours on a rented server.
+
+**Current reference**
+
+| | |
+| --- | --- |
+| Location | this repository, folder `replay/reference/mainnet-1052892/` |
+| Height | 1,052,892, tip hash `000000000041063146a68a17344bc87f1e37351bb497167ec6251bfc5fa1c686` |
+| Source | official zen-node 1.0.13 (npm release), synced from genesis on the replay server |
+| Created | 2026-10-06, right after the replay test passed (release and source build identical) |
+
+| File | Content |
+| --- | --- |
+| `blocks.txt` | `<height> <block hash>`, every 1000 blocks and the tip (1,053 lines). The tip hash pins the whole chain; the samples locate a divergence quickly |
+| `cgp.json`, `cgp-history.json` | CGP allocation and payout state at the reference height |
+| `totalzp.json` | total ZP issued at the reference height |
+| `winner.json` | last CGP vote result |
+| `README.txt` | source, height, creation time |
+| `SHA256SUMS` | checksums of all files above |
+
+**Where it lives and why there.** In the git repository, not on a server or the community domain, so it survives deleting the replay server, moving the website or changing domains. Every clone and fork of the repository carries it. Never edit it; a new reference goes in a new `mainnet-<height>` folder.
+
+**How to use it.** Sync the node under test (any build, any platform) past the reference height, then:
+
+```
+API=127.0.0.1:11567 bash scripts/check-against-reference.sh
+```
+
+The script takes the newest folder under `replay/reference/`, verifies its checksums and compares all 1,053 block hashes with the node; when the node is exactly at the reference height it also compares the CGP and supply state. `RESULT: node matches the reference` (exit 0) is the gate for merging a node change.
+
+**How it was made, and making a new one.** `scripts/make-reference.sh` reads a synced official node and writes a new `replay/reference/mainnet-<height>/` folder. Make a reference only from the official release node, never from a modified build.
+
+## Consensus safety rules
+
+- No change to serialization, hashing, difficulty, rewards, contract cost or CGP/tally logic as part of the migration.
+- A stage is merged only when the tests pass and, from stage 4 on, the node passes `scripts/check-against-reference.sh` (same block hashes and CGP state as release 1.0.13).
+- Contract execution results (including cost) must be identical for every contract already on chain.

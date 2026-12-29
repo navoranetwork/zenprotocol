@@ -1,0 +1,9 @@
+FsNetMQ
+FSharp.Core
+FSharp.Compiler.Tools
+FSharp.Control.Reactive
+System.Reactive.Compatibility
+Argu
+zen_secp256k1_linux
+zen_secp256k1_osx
+Zulib

@@ -1,0 +1,6 @@
+# Snapshots that Docker/load-snapshot.sh accepts: "<sha256>  <file>", one per line. A new snapshot is added here by a
+# commit (so its hash is published with the code, not by the server that serves the file). Anyone can make and check a
+# snapshot: Docker/create-snapshot.sh on a node synced from genesis.
+10dc89f4bff81b85226df2d9d0e9042ac0c33312d58b333e701eb1aa03643a92  zen-node-20261006-1052929.zip   # block 1,052,929, made by the official 1.0.13 node, 2026-10-06
+45fd5915f6c025b18d976e611f953cb3736dc64377a0b4a034b23f1fb322edc6  zen-node-20261226-1080364.zip   # block 1,080,364, made by this release, 2026-12-26, from the snapshot above synced over the network
+3f1554e49391b32b5694a5989e083fb6bb30757a42d7709bfd95256467022750  zen-node-20261226-1080364-index.zip   # the same block with the address index (for WALLET_API=1 and PUBLIC_NODE=1)

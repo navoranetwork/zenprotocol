@@ -1,0 +1,106 @@
+module DataAccess.MultiCollection
+
+open System
+open Lmdb
+open System.Runtime.InteropServices
+
+let create (session:Session) name keySerializer valueSerializer valueDeseralizer =
+    let mutable db = 0ul
+
+    mdb_dbi_open(session.tx, name, (MDB_CREATE ||| MDB_DUPSORT), &db)
+    |> checkErrorCode
+
+    {
+        name=name
+        environment=session.env
+        database=db;
+        keySerializer=keySerializer
+        valueSerializer=valueSerializer
+        valueDeseralizer=valueDeseralizer
+        indices=[]
+    }
+    |> MultiCollection
+
+let put (MultiCollection collection) session key value =
+    let keyBytes = collection.keySerializer key
+    let valueBytes = collection.valueSerializer value
+
+    use pinnedKey = pin keyBytes
+    use pinnedValue = pin valueBytes
+
+    let mutable keyData = byteArrayToData pinnedKey
+    let mutable valueData = byteArrayToData pinnedValue
+    let result = mdb_put(session.tx, collection.database, &keyData, &valueData, MDB_NODUPDATA)
+
+    if result <> 0 && result <> MDB_KEYEXIST then
+        errorToString result
+        |> failwith
+
+let delete (MultiCollection collection) session key value =
+    let keyBytes = collection.keySerializer key
+    let valueBytes = collection.valueSerializer value
+
+    use pinnedKey = pin keyBytes
+    use pinnedValue = pin valueBytes
+
+    let mutable keyData = byteArrayToData pinnedKey
+    let mutable valueData = byteArrayToData pinnedValue
+    mdb_del(session.tx, collection.database, &keyData, &valueData)
+    |> checkErrorCode
+
+let rec get (MultiCollection collection) session key =
+    let mutable cursor = IntPtr.Zero
+
+    mdb_cursor_open (session.tx, collection.database, &cursor) |> checkErrorCode
+    // closed when done: in a write transaction LMDB keeps every open cursor until the commit and adjusts each one on every
+    // write to the table (independent review of f3225882, 2026-11-07: 70k leaked reads made 2,000 txIndex writes take
+    // 1.36 s instead of 4 ms, and held ~100 MB; the block store reads txIndex for every coin)
+    try
+    getWithCursor collection cursor key
+    finally mdb_cursor_close cursor
+
+and private getWithCursor collection cursor key =
+    let keyBytes = collection.keySerializer key
+    use pinnedKey = pin keyBytes
+
+    let mutable keyData = byteArrayToData pinnedKey
+    let mutable valueData = Data.empty
+
+    let moveTo = mdb_cursor_get (cursor, &keyData, &valueData,CursorOperation.Set) = 0
+
+    if moveTo then
+        let rec getNext values =
+            mdb_cursor_get (cursor, &keyData, &valueData, CursorOperation.GetCurrent) |> checkErrorCode
+
+            let bytes = dataToByteArray valueData
+            let value = collection.valueDeseralizer bytes
+                        |> Option.get
+
+            let moveNext = mdb_cursor_get (cursor, &keyData, &valueData, CursorOperation.NextDuplicate) = 0
+
+            let values = value :: values
+
+            if moveNext then
+                getNext values
+            else
+                values
+
+        getNext [] |> List.rev
+    else
+        []
+        
+/// trivial implementation
+let tryGet collection session key =
+    match get collection session key with
+    | [] -> None
+    | x -> Some x
+
+
+let truncate (MultiCollection collection) session =
+    mdb_drop(session.tx, collection.database,0)
+    |> checkErrorCode
+
+
+
+
+

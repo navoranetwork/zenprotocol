@@ -1,0 +1,36 @@
+services:
+  zen-node:
+    image: ${ZEN_IMAGE:-zen-node:net10}   # `docker compose build` makes it from this source
+    build:
+      context: .
+      dockerfile: Docker/Dockerfile.net10
+    container_name: zen-node
+    restart: unless-stopped
+    cpus: "${ZEN_CPUS:-1.0}"        # cap CPU so other services on the host stay responsive
+    mem_limit: "${ZEN_MEM:-2g}"
+    logging:                        # the node's log: at most 5 files of 20 MB
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    environment:
+      ZEN_LOG_FILE: "off"                    # no second copy of the log inside the container
+      MALLOC_ARENA_MAX: "2"                  # the database's memory goes back to the system instead of staying per thread
+      MINER_THREADS: "${MINER_THREADS:-0}"   # e.g. MINER_THREADS=2
+      EXTERNAL_IP: "${EXTERNAL_IP:-}"        # public IP, optional
+      WALLET_API: "${WALLET_API:-0}"         # 1 = serve the desktop Zen Wallet on localhost
+      PUBLIC_NODE: "${PUBLIC_NODE:-0}"       # 1 = public node for other wallets (server, no mining)
+      NETWORK_URL: "${NETWORK_URL:-}"        # opt-in seed list URL; empty or off = the image's seeds only
+      SEEDS: "${SEEDS:-}"                    # host,host:port replaces the seeds
+      ZEN_CGP_PAYOUT: "${ZEN_CGP_PAYOUT:-}"  # off = no CGP payout creation or relay (like 1.0.13)
+      ZEN_CGP_KEEP_ACTIVE: "${ZEN_CGP_KEEP_ACTIVE:-}"          # on = this node's wallet activates the CGP contract for a payout (docs/CGP-PAYOUT.md)
+      ZEN_CGP_WALLET_PASSWORD: "${ZEN_CGP_WALLET_PASSWORD:-}"  # that wallet's password: set it in the shell, not in a file
+      ZEN_CGP_LEAD_BLOCKS: "${ZEN_CGP_LEAD_BLOCKS:-}"          # how many blocks before the payout block (default 95; a stand-by: 60)
+    ports:
+      - "9655:9655"               # P2P - open to the world
+      - "127.0.0.1:11567:11567"   # API - this machine only, never expose
+    volumes:
+      # chain + wallet. Default: ./zen-data folder. On Windows set ZEN_DATA=zen-data in .env
+      # to use a Docker volume instead - a Windows folder is very slow for the database.
+      - ${ZEN_DATA:-./zen-data}:/data
+
+volumes:
+  zen-data:

@@ -1,0 +1,80 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Consensus.Tests</AssemblyName>
+    <RootNamespace>Consensus.Tests</RootNamespace>
+    <OtherFlags>--warnon:1182</OtherFlags>
+    <PlatformTarget>x64</PlatformTarget>
+    <WarningLevel>3</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <Tailcalls>false</Tailcalls>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Tailcalls>true</Tailcalls>
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="app.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="AssemblyInfo.fs" />
+    <Compile Include="CGPContractCode.fs" />
+    <Compile Include="Setup.fs" />
+    <Compile Include="ContractAssetTests.fs" />
+    <Compile Include="TestWallet.fs" />
+    <Compile Include="Helper.fs" />
+    <Compile Include="SignedWitnessTests.fs" />
+    <!-- the step definitions of Consensus.Features.Tests (Reqnroll) -->
+    <Compile Include="StepDefinitionsModules.fs" />
+    <Compile Include="StepDefinitions.fs" />
+    <Compile Include="TransactionHelpers.fs" />
+    <Compile Include="TransactionNunitHelpers.fs" />
+    <Compile Include="TransactionFsCheckHelpers.fs" />
+    <Compile Include="ConsensusGenerator.fs" />
+    <Compile Include="ContractIdTests.fs" />
+    <Compile Include="AssetTests.fs" />
+    <Compile Include="BlockHeaderTests.fs" />
+    <Compile Include="DifficultyTests.fs" />
+    <Compile Include="CryptoTests.fs" />
+    <Compile Include="MerkleMountainRangeTests.fs" />
+    <Compile Include="MerkleTreeTests.fs" />
+    <Compile Include="SparseMerkleTreeTests.fs" />
+    <Compile Include="TransactionTests.fs" />
+    <Compile Include="CoinbaseTests.fs" />
+    <Compile Include="TransactionPropertyTests.fs" />
+    <Compile Include="UtxoSetTests.fs" />
+    <Compile Include="SampleContract.fs" />
+    <Compile Include="ContractTests.fs" />
+    <Compile Include="ContractActivationTests.fs" />
+    <Compile Include="BlockTests.fs" />
+    <Compile Include="ContractMessageTests.fs" />
+    <Compile Include="SerializationTests.fs" />
+    <Compile Include="TxSkeletonTests.fs" />
+    <Compile Include="TransactionOverflowTests.fs" />
+    <Compile Include="WitnessValidationTests.fs" />
+    <Compile Include="EMATests.fs" />
+    <Compile Include="WeightTests.fs" />
+    <Compile Include="HashTests.fs" />
+    <Compile Include="BlockCGPTests.fs" />
+    <ProjectReference Include="..\Blockchain\Blockchain.fsproj" />
+    <ProjectReference Include="..\Consensus\Consensus.fsproj" />
+    <ProjectReference Include="..\DataAccess\DataAccess.fsproj" />
+    <ProjectReference Include="..\Infrastructure\Infrastructure.fsproj" />
+    <ProjectReference Include="..\Messaging\Messaging.fsproj" />
+    <ProjectReference Include="..\Wallet\Wallet.fsproj" />
+    <ProjectReference Include="..\TestsInfrastructure\TestsInfrastructure.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FsUnit" />
+    <PackageReference Include="Reqnroll" />
+    <PackageReference Include="FsCheck.NUnit" />
+    <PackageReference Include="zen_secp256k1_linux" />
+    <PackageReference Include="FsNetMQ" />
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Zulib" />
+    <PackageReference Include="CGPContract" />
+    <PackageReference Include="NBitcoin" />
+  </ItemGroup>
+</Project>

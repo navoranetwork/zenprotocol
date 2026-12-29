@@ -1,0 +1,11 @@
+FsUnit
+FsCheck.NUnit
+FSharp.Compiler.Tools
+zen_secp256k1_linux
+zen_secp256k1_osx
+FsNetMQ
+FSharp.Core redirects: on
+SpecFlow.NUnit
+Zulib
+CGPContract
+NBitcoin

@@ -1,0 +1,11 @@
+{
+  "author":"Zen Protocol",
+  "name":"@zen/zen-node",
+  "version":"0.3.2",
+  "main":"index.js",
+  "bin": {
+    "zen-node":"zen-node.js",
+    "zen-cli":"zen-cli.js"
+  },
+  "homepage": "https://gitlab.com/zenprotocol/zenprotocol/tree/master/package"
+}
